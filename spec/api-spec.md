@@ -1,63 +1,65 @@
-# Spesifikasi Kontrak API — Layanan Forecasting & AI Summary (A26-CS040)
+# Spesifikasi Kontrak API — Layanan Forecasting Toko Emas (A26-CS040)
 
-**Versi Spec:** `v1.0-draft`  
+**Versi Spec:** `v1.1`  
 **Protokol:** HTTP/1.1 + JSON (`Content-Type: application/json`)  
-**Base URL Lokal:** `http://127.0.0.1:8001` *(atau terintegrasi di `8000` jika digabung dengan service anomali)*  
-**Status:** Draft untuk Review (Belum Di-build)
+**Integrasi:** Modular `APIRouter` (`service/forecasting_router.py`) — dapat dijalankan mandiri (`http://127.0.0.1:8001`) atau **digabung langsung** ke `fullstack/ai/app.py` (`http://127.0.0.1:8000`) tanpa hosting terpisah.
 
 ---
 
 ## 1. Autentikasi & Header Umum
 
-Mengikuti konvensi `fullstack/ai/app.py`:
+Selaras dengan `fullstack/ai/app.py`:
 * Semua endpoint **kecuali** `GET /kesehatan` wajib menyertakan header:
   ```http
   X-API-Key: <AI_API_KEY>
   ```
 * Jika header tidak ada atau tidak cocok → **HTTP `401 Unauthorized`**:
   ```json
-  {
-    "detail": "Kunci API tidak valid."
-  }
+  { "detail": "Kunci API tidak valid." }
   ```
 
 ---
 
 ## 2. Daftar Endpoint
 
-| Metode | Endpoint | Fungsi | Timeout Backend yang Disarankan |
+| Metode | Endpoint | Fungsi | Timeout Backend |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/kesehatan` | Cek status server, kesiapan model forecasting, dan status Gemini API | 2 detik |
-| `POST` | `/prediksi/berat` | Prediksi `total_berat` (gram) & `estimasi_omzet` (Rp) untuk 1 hari atau *multi-day* (1–7 hari) | 4 detik |
-| `POST` | `/ringkasan/harian` | Generate ringkasan naratif harian Bahasa Indonesia untuk *owner* via Gemini API | 12 detik |
+| `GET` | `/kesehatan` | Cek status server dan kesiapan model forecasting `.joblib` | 2 detik |
+| `POST` | `/prediksi/berat` | Prediksi `total_berat` (gram) **beserta rentang error (`± MAE`)** dan `estimasiOmzet` untuk 1–7 hari ke depan | 4 detik |
 
-*(Catatan: Endpoint `POST /analisis/transaksi` tetap berada di service deteksi anomali milik tim Fullstack.)*
+*(Catatan: Endpoint `POST /ringkasan/harian` (Gemini API) merupakan tahap Generative AI lanjutan dan belum diaktifkan pada rilis Main Quest ini.)*
 
 ---
 
 ## 3. Detail Spesifikasi Endpoint
 
 ### A. `GET /kesehatan`
-Mengecek apakah service hidup dan artifact `.joblib` berhasil dimuat.
-
 **Response `200 OK`:**
 ```json
 {
   "status": "ok",
   "modelSiap": true,
-  "versiModel": "ridge-baseline-v1",
-  "geminiSiap": true,
-  "pesan": "Model forecasting dan layanan ringkasan siap."
+  "versiModel": "rf-log1p-v1",
+  "geminiSiap": false,
+  "pesan": "Model forecasting siap."
 }
 ```
 
 ---
 
 ### B. `POST /prediksi/berat`
-Memprediksi total berat emas terjual (`total_berat` dalam gram) untuk tanggal target berdasarkan data historis harian, lalu menghitung estimasi omzet (*bottom-up*).
+Memprediksi total berat emas terjual (`total_berat` dalam gram) beserta **rentang estimasi berbasis error model (`± MAE`)** dan konversi *bottom-up* ke **estimasi omzet (Rupiah)**.
+
+#### Konsep Rentang Error yang Ditampilkan
+Agar pemilik toko mendapatkan gambaran batas konservatif (bawah) dan batas optimis (atas) untuk persiapan stok & kas:
+* **Harian:** Menggunakan **`marginErrorGram = MAE`** dari hasil evaluasi model pada Test Set 2026 (`2.88 gram` / `2.875 gram`):
+  * `rentangBerat.min = max(0.0, prediksiBerat - MAE)`
+  * `rentangBerat.max = prediksiBerat + MAE`
+* **Ringkasan Multi-Hari ($N$ hari):** Error agregat diskalakan secara statistik sebesar $\sqrt{N} \times \text{MAE}$ (bukan $N \times \text{MAE}$) agar rentang tetap realistis.
+* **Rentang Omzet:** Dihitung *bottom-up* dari `rentangBerat.min` dan `rentangBerat.max` dikalikan `hargaEmasAcuan` + estimasi ongkos.
 
 #### Request Body
-Backend cukup mengirim tanggal target, harga emas acuan, dan data historis 7 hari terakhir (diurutkan dari terlama ke terbaru, atau tanggal H-7 s.d. H-1):
+Backend cukup mengirim tanggal target, harga emas acuan dari tabel `pengaturan`, dan agregasi harian minimal 7 hari terakhir dari tabel `transaksi`:
 
 ```json
 {
@@ -84,99 +86,86 @@ Backend cukup mengirim tanggal target, harga emas acuan, dan data historis 7 har
 }
 ```
 
-**Aturan Field Request:**
-* `tanggalTarget` *(string, wajib, `YYYY-MM-DD`)*: Tanggal pertama yang ingin diprediksi.
-* `horizonHari` *(integer, opsional, default `1`, min `1`, max `7`)*: Jumlah hari prediksi ke depan. Untuk `horizonHari > 1`, prediksi hari berikutnya menggunakan hasil prediksi hari sebelumnya secara rekursif.
-* `hargaEmasAcuan` *(number, wajib, > 0)*: Harga emas per gram saat ini (dari tabel `pengaturan`).
-* `estimasiOngkosPerGram` *(number, opsional, default `0`)*: Ongkos bikin per gram (dari `pengaturan`).
-* `rasioBarangBaru` *(float, opsional, default `0.25`, range `0.0–1.0`)*: Proporsi barang baru yang dikenai ongkos bikin untuk kalkulasi *bottom-up* omzet.
-* `penandaMusiman` *(object, opsional)*: Jika tidak dikirim, otomatis diisi `isAkhirTahun = 1` untuk bulan 11–12 dan `0` untuk lainnya.
-* `riwayatHarian` *(array, wajib, minimal `7` hari)*: Data agregat harian H-7 s.d. H-1 untuk membentuk fitur `lag1`, `lag7`, dan `rata7`.
-
 #### Response `200 OK`
 ```json
 {
-  "versiModel": "ridge-baseline-v1",
+  "versiModel": "rf-log1p-v1",
   "sumberPrediksi": "ml_model",
   "satuanBerat": "gram",
+  "marginErrorGram": 2.88,
   "prediksi": [
     {
       "tanggal": "2026-12-05",
-      "prediksiBerat": 20.42,
-      "estimasiOmzet": 44821900,
+      "prediksiBerat": 18.92,
+      "rentangBerat": {
+        "min": 16.04,
+        "max": 21.80
+      },
+      "estimasiOmzet": 41529400,
+      "rentangOmzet": {
+        "min": 35207800,
+        "max": 47851000
+      },
       "rincianOmzet": {
-        "nilaiEmas": 43903000,
-        "estimasiOngkos": 918900
+        "nilaiEmas": 40678000,
+        "estimasiOngkos": 851400
       }
     }
   ],
   "ringkasanHorizon": {
-    "totalPrediksiBerat": 20.42,
-    "totalEstimasiOmzet": 44821900,
-    "rataRataBeratHarian": 20.42
+    "totalPrediksiBerat": 18.92,
+    "rentangTotalBerat": {
+      "min": 16.04,
+      "max": 21.80
+    },
+    "totalEstimasiOmzet": 41529400,
+    "rentangTotalOmzet": {
+      "min": 35207800,
+      "max": 47851000
+    },
+    "rataRataBeratHarian": 18.92
   }
 }
 ```
-
-*Catatan nilai `sumberPrediksi`:* `"ml_model"` (jika model `.joblib` digunakan) atau `"fallback_rata7"` (jika model belum siap dan sistem memakai rata-rata 7 hari terakhir).
 
 #### Error Responses
-* `422 Unprocessable Entity`: Format tanggal salah, `riwayatHarian` kurang dari 7 item, atau `horizonHari` di luar rentang `1–7`.
+* `401 Unauthorized`: Header `X-API-Key` kosong atau salah.
+* `422 Unprocessable Entity`: Format tanggal salah, `riwayatHarian < 7` hari, atau `horizonHari` di luar rentang `1–7`.
 
 ---
 
-### C. `POST /ringkasan/harian`
-Mengubah rekapitulasi keuangan aktual hari ini + hasil prediksi menjadi ringkasan naratif singkat berbahasa Indonesia untuk *owner* menggunakan **Google Gemini API**.
+## 4. Panduan & Prompt Integrasi untuk Tim Fullstack (`A26-CS040/fullstack`)
 
-#### Request Body
-```json
-{
-  "tanggal": "2026-12-04",
-  "rekapAktual": {
-    "totalPenjualanRupiah": 43800000,
-    "totalBeratTerjual": 21.3,
-    "jumlahTransaksiPenjualan": 12,
-    "totalBuybackRupiah": 12500000,
-    "totalBeratBuyback": 6.4,
-    "jumlahTransaksiBuyback": 3,
-    "saldoKasAkhir": 56300000,
-    "kategoriTerlaris": "cincin",
-    "selisihKas": 0,
-    "selisihStokGram": 0.0,
-    "jumlahAnomali": 1
-  },
-  "prediksiBesok": {
-    "tanggal": "2026-12-05",
-    "prediksiBerat": 20.42,
-    "estimasiOmzet": 44821900
-  }
-}
+Bagian ini dapat langsung digunakan oleh tim Fullstack (atau disalin sebagai prompt untuk AI coding assistant tim Fullstack) guna menggabungkan layanan forecasting ke backend & frontend tanpa hosting terpisah.
+
+### Langkah Integrasi Cepat
+1. **Salin Modul Forecasting ke `fullstack/ai/`:**
+   * Dari repo `ai_engineer/service/`, salin file: `config.py`, `schemas_forecasting.py`, `fitur_forecasting.py`, `forecasting_router.py`.
+   * Dari repo `ai_engineer/models/`, salin `forecasting_berat.joblib` ke `fullstack/ai/model/forecasting_berat.joblib`.
+   * Pastikan `scikit-learn`, `pandas`, dan `numpy` tercantum di `fullstack/ai/requirements.txt`.
+2. **Daftarkan Router di `fullstack/ai/app.py`:**
+   * Panggil `load_forecasting_model()` di dalam `lifespan(app)` dan tambahkan `app.include_router(forecasting_router)`.
+   * Dengan ini, `POST /analisis/transaksi` (anomali) dan `POST /prediksi/berat` (forecasting) berjalan bersamaan di port `8000` dengan `X-API-Key` yang sama.
+3. **Query Agregasi di Backend Express (`backend/src/routes/analitik.js`):**
+   * Ambil 7 hari terakhir transaksi `penjualan` dari tabel `transaksi` (`GROUP BY (waktu AT TIME ZONE 'Asia/Jakarta')::date`) + harga dari tabel `pengaturan` (`harga_baru`, `ongkos_bikin_per_gram`).
+   * Panggil `POST ${config.aiUrl}/prediksi/berat` dengan timeout 4 detik dan *graceful fallback* jika layanan AI tidak aktif.
+4. **Tampilan di Frontend React (`Dashboard.jsx` / `Laporan.jsx`):**
+   * Tampilkan nilai utama sebagai rentang: **`{rentangBerat.min} – {rentangBerat.max} gram`** (beserta titik tengah `prediksiBerat` dan rentang omzet `rentangOmzet.min – rentangOmzet.max`).
+
+### Prompt Siap Pakai untuk AI Assistant Tim Fullstack
+```text
+Tolong integrasikan endpoint forecasting penjualan emas (POST /prediksi/berat) dari repositori A26-CS040/ai_engineer ke proyek fullstack ini tanpa hosting terpisah:
+
+1. Di folder `ai/`:
+   - Gabungkan `config.py`, `schemas_forecasting.py`, `fitur_forecasting.py`, dan `forecasting_router.py` dari repo `ai_engineer/service/`, serta letakkan `forecasting_berat.joblib` di `ai/model/forecasting_berat.joblib`.
+   - Daftarkan `load_forecasting_model()` pada `lifespan` dan `app.include_router(forecasting_router)` di `ai/app.py` agar berjalan satu server dengan `POST /analisis/transaksi` memakai `AI_API_KEY` yang sama.
+   - Update `GET /kesehatan` untuk menyertakan status model forecasting.
+
+2. Di `backend/src/routes/analitik.js`:
+   - Tambahkan endpoint `GET /api/analitik/prediksi?hari=7` (khusus peran `owner`).
+   - Query tabel `transaksi` (`jenis = 'penjualan'`) untuk 7 hari terakhir (zona waktu `Asia/Jakarta`) menjadi array `riwayatHarian` (`tanggal`, `totalBerat`, `totalPendapatan`, `jumlahTransaksi`, `hargaEmas`) dan ambil `harga_baru` + `ongkos_bikin_per_gram` dari tabel `pengaturan`.
+   - Kirim ke `POST ${config.aiUrl}/prediksi/berat` dengan header `X-API-Key` dan `AbortSignal.timeout(4000)`. Jika gagal/offline, kembalikan response fallback yang aman tanpa menjatuhkan dashboard.
+
+3. Di `frontend/`:
+   - Tampilkan hasil prediksi pada Dashboard/Laporan sebagai **rentang estimasi** berbasis error model (`rentangBerat.min` s.d. `rentangBerat.max` gram dan `rentangOmzet.min` s.d. `rentangOmzet.max` Rupiah), bukan hanya satu angka tunggal.
 ```
-*(Field `prediksiBesok` bersifat **opsional** — jika layanan forecasting sedang tidak tersedia, ringkasan tetap dibuat dari `rekapAktual` saja.)*
-
-#### Response `200 OK`
-```json
-{
-  "tanggal": "2026-12-04",
-  "sumberRingkasan": "gemini_api",
-  "modelLlm": "gemini-2.5-flash",
-  "ringkasan": "Penjualan hari ini mencapai 21,30 gram (Rp43,80 juta) dari 12 transaksi dengan kategori cincin paling diminati. Terdapat 1 transaksi yang ditandai perlu diperiksa oleh owner, sementara posisi kas akhir berada di Rp56,30 juta tanpa selisih stok. Untuk besok, model memperkirakan permintaan sekitar 20,42 gram (~Rp44,82 juta), sehingga disarankan memastikan stok cincin tetap mencukupi.",
-  "poinUtama": [
-    "Total penjualan: 21,30 gram (Rp43,80 juta) | Buyback: 6,40 gram (Rp12,50 juta).",
-    "Audit fisik: Saldo kas dan stok sesuai (selisih 0), terdapat 1 transaksi perlu diperiksa.",
-    "Proyeksi besok: ~20,42 gram (estimasi omzet Rp44,82 juta)."
-  ]
-}
-```
-
-*Catatan Fallback:* Jika Gemini API gagal atau timeout, endpoint tetap mengembalikan HTTP `200 OK` dengan `"sumberRingkasan": "template_fallback"` berisi ringkasan terstruktur dari angka input.
-
----
-
-## 4. Checklist Review Sebelum Build
-
-Silakan periksa dan sesuaikan poin berikut sebelum kita masuk ke tahap implementasi (`build`):
-1. **Penamaan & Bahasa Endpoint:** Apakah format endpoint berbahasa Indonesia (`/kesehatan`, `/prediksi/berat`, `/ringkasan/harian`) dan penamaan camelCase JSON sudah sesuai dengan kesepakatan bersama tim Fullstack?
-2. **Penempatan Service:** Apakah ingin dibuat di folder `service/` di repo ini terlebih dahulu (port `8001`), atau langsung disatukan dengan struktur `fullstack/ai/` (port `8000`)?
-3. **Horizon Prediksi:** Apakah `horizonHari` maksimal `7` hari sudah cukup untuk tampilan Dashboard / Laporan?
-4. **Model Pilihan Awal:** Apakah untuk build awal kita bungkus `Ridge`/`Lasso` (Phase 2) atau `GradientBoosting` (Phase 1) dulu ke `.joblib` sebagai *placeholder* sambil menunggu hasil *hyperparameter tuning* di Phase berikutnya?

@@ -1,4 +1,4 @@
-"""Pengujian otomatis endpoint Forecasting FastAPI & transformasi 20 fitur."""
+"""Pengujian otomatis endpoint Forecasting FastAPI, rentang error (± MAE), & transformasi 20 fitur."""
 import os
 import sys
 from pathlib import Path
@@ -49,7 +49,7 @@ def test_prediksi_auth_ditolak():
         assert res.status_code == 401
 
 
-def test_prediksi_satu_hari_dan_bottom_up():
+def test_prediksi_satu_hari_dan_rentang_error():
     with TestClient(app) as client:
         res = client.post("/prediksi/berat", headers=HEADERS, json={
             "tanggalTarget": "2026-12-05",
@@ -57,17 +57,22 @@ def test_prediksi_satu_hari_dan_bottom_up():
             "hargaEmasAcuan": 2150000,
             "estimasiOngkosPerGram": 150000,
             "rasioBarangBaru": 0.3,
-            "riwayatHarian": _sample_riwayat(),  # sengaja tidak urut tanggal untuk uji sorting
+            "riwayatHarian": _sample_riwayat(),
         })
         assert res.status_code == 200
         data = res.json()
         assert data["sumberPrediksi"] == "ml_model"
         assert data["versiModel"] == "rf-log1p-v1"
+        assert data["marginErrorGram"] == 2.88
         assert len(data["prediksi"]) == 1
 
         item = data["prediksi"][0]
         assert item["tanggal"] == "2026-12-05"
         assert item["prediksiBerat"] > 0
+        assert item["rentangBerat"]["min"] == round(max(0.0, item["prediksiBerat"] - 2.88), 2)
+        assert item["rentangBerat"]["max"] == round(item["prediksiBerat"] + 2.88, 2)
+        assert item["rentangOmzet"]["min"] < item["estimasiOmzet"] < item["rentangOmzet"]["max"]
+
         expected_emas = round(item["prediksiBerat"] * 2150000)
         expected_ongkos = round(item["prediksiBerat"] * 0.3 * 150000)
         assert item["rincianOmzet"]["nilaiEmas"] == expected_emas
@@ -88,7 +93,10 @@ def test_prediksi_multi_hari_7_hari():
         assert len(data["prediksi"]) == 7
         assert data["prediksi"][0]["tanggal"] == "2026-12-05"
         assert data["prediksi"][6]["tanggal"] == "2026-12-11"
-        assert data["ringkasanHorizon"]["totalPrediksiBerat"] > 0
+        rh = data["ringkasanHorizon"]
+        assert rh["totalPrediksiBerat"] > 0
+        assert rh["rentangTotalBerat"]["min"] < rh["totalPrediksiBerat"] < rh["rentangTotalBerat"]["max"]
+        assert rh["rentangTotalOmzet"]["min"] < rh["totalEstimasiOmzet"] < rh["rentangTotalOmzet"]["max"]
         assert len(FITUR_MODEL) == 20
 
 
@@ -116,7 +124,9 @@ def test_fallback_naive_jika_model_kosong():
             data = res.json()
             assert data["sumberPrediksi"] == "fallback_rata7"
             assert data["versiModel"] is None
+            assert data["marginErrorGram"] == 2.88
             assert data["prediksi"][0]["prediksiBerat"] == 19.43
+            assert data["prediksi"][0]["rentangBerat"] == {"min": 16.55, "max": 22.31}
         finally:
             forecasting_router._state["paket"] = asli
 
@@ -125,7 +135,7 @@ if __name__ == "__main__":
     tests = [
         test_kesehatan_model_siap,
         test_prediksi_auth_ditolak,
-        test_prediksi_satu_hari_dan_bottom_up,
+        test_prediksi_satu_hari_dan_rentang_error,
         test_prediksi_multi_hari_7_hari,
         test_prediksi_input_kurang_7_hari_ditolak,
         test_fallback_naive_jika_model_kosong,

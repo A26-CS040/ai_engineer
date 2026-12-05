@@ -1,4 +1,4 @@
-"""Skema Pydantic request/response untuk endpoint forecasting (sesuai spec/api-spec.md)."""
+"""Skema Pydantic request/response untuk endpoint forecasting (sesuai spec/api-spec.md v1.1)."""
 from datetime import date
 from typing import Literal
 
@@ -39,6 +39,16 @@ class PrediksiBeratRequest(BaseModel):
         return sorted(items, key=lambda x: x.tanggal)
 
 
+class RentangBerat(BaseModel):
+    min: float
+    max: float
+
+
+class RentangOmzet(BaseModel):
+    min: int
+    max: int
+
+
 class RincianOmzet(BaseModel):
     nilaiEmas: int
     estimasiOngkos: int
@@ -47,13 +57,17 @@ class RincianOmzet(BaseModel):
 class PrediksiHarianItem(BaseModel):
     tanggal: str
     prediksiBerat: float
+    rentangBerat: RentangBerat
     estimasiOmzet: int
+    rentangOmzet: RentangOmzet
     rincianOmzet: RincianOmzet
 
 
 class RingkasanHorizon(BaseModel):
     totalPrediksiBerat: float
+    rentangTotalBerat: RentangBerat
     totalEstimasiOmzet: int
+    rentangTotalOmzet: RentangOmzet
     rataRataBeratHarian: float
 
 
@@ -61,5 +75,6 @@ class PrediksiBeratResponse(BaseModel):
     versiModel: str | None
     sumberPrediksi: Literal["ml_model", "fallback_rata7"]
     satuanBerat: Literal["gram"] = "gram"
+    marginErrorGram: float
     prediksi: list[PrediksiHarianItem]
     ringkasanHorizon: RingkasanHorizon

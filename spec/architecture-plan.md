@@ -1,28 +1,29 @@
 # Rencana Arsitektur Layanan AI — Forecasting & AI Summary (A26-CS040)
 
 **Proyek:** Digitalisasi Sistem Pencatatan Keuangan UMKM Toko Emas Cahaya Alam  
-**Lingkup:** Layanan AI Engineer (Forecasting `total_berat` + Kalkulasi *Bottom-Up* Omzet + Gemini AI Summary)  
-**Status:** Draft untuk Review (Belum Di-build)
+**Lingkup:** Layanan AI Engineer (Forecasting `total_berat` + Rentang Error + Kalkulasi *Bottom-Up* Omzet + Gemini AI Summary)  
+**Status:** Terimplementasi (Main Quest Forecasting) & Siap Integrasi Fullstack
 
 ---
 
 ## 1. Tujuan Arsitektur
 
-Membangun layanan mikro (*microservice*) berbasis **FastAPI** yang terintegrasi dengan backend **Express.js + PostgreSQL** milik tim Fullstack (`A26-CS040/fullstack`), dengan prinsip desain:
+Membangun layanan mikro (*microservice*) berbasis **FastAPI** yang dapat **digabungkan langsung** ke layanan `ai/` di repositori Fullstack (`A26-CS040/fullstack`) tanpa perlu hosting terpisah, dengan prinsip desain:
 
-1. **Model-Agnostic Serving:** Layanan API tidak terikat pada satu algoritma tertentu. Baik model linear (`Ridge`/`Lasso` + `StandardScaler` dari Phase 2) maupun *tree-based* (`GradientBoosting` / `LightGBM` dari Phase 1) dibungkus dalam `sklearn.pipeline.Pipeline` atau paket `.joblib` standar, sehingga pembaruan/tuning model cukup mengganti file `.joblib` tanpa mengubah kode API.
-2. **Selaras dengan Konvensi Fullstack:** Mengikuti pola yang sudah dipakai tim Fullstack pada `fullstack/ai/app.py` dan `fullstack/backend/src/routes/analitik.js`:
-   * Autentikasi menggunakan header `X-API-Key` (`hmac.compare_digest`).
-   * Endpoint kesehatan `GET /kesehatan`.
-   * *Graceful fallback*: jika layanan AI tidak aktif atau timeout, aplikasi web tetap berjalan normal.
-3. **Prioritas Bisnis (Berat Dahulu, Baru Omzet):**
+1. **Model-Agnostic Serving:** Model terbaik Phase 4 (`RandomForestRegressor` + `TransformedTargetRegressor(log1p/expm1)`) disimpan dalam paket `.joblib` standar (`models/forecasting_berat.joblib`) bersama metadata `fitur` dan `metrik_test_2026`. Pembaruan/tuning model cukup mengganti file `.joblib` tanpa mengubah kode API.
+2. **Integrasi Langsung ke `fullstack/ai/` (Tanpa Hosting Terpisah):**
+   * Endpoint forecasting dibungkus sebagai `APIRouter` (`service/forecasting_router.py`) sehingga dapat langsung di-`include_router` ke `fullstack/ai/app.py` (port `8000`) bersama endpoint deteksi anomali (`POST /analisis/transaksi`).
+   * Autentikasi menggunakan header `X-API-Key` (`hmac.compare_digest`), selaras dengan `fullstack/backend/src/routes/analitik.js`.
+3. **Prioritas Bisnis (Berat Dahulu, Rentang Error, Baru Omzet):**
    * Model ML memprediksi **`total_berat` (gram)** terlebih dahulu.
-   * **`estimasi_omzet` (Rupiah)** dihitung secara *bottom-up* menggunakan formula:
-     `estimasi_omzet = (prediksi_berat_gram * harga_emas_acuan) + estimasi_ongkos`
+   * **Rentang Prediksi Berbasis Error (`± MAE`):** Karena setiap model prediksi memiliki ketidakpastian, hasil prediksi ditampilkan sebagai **rentang estimasi** menggunakan nilai **MAE** dari metadata `.joblib` (`mae_gram = 2.875 gram`):
+     * **Harian:** `[max(0, prediksiBerat - MAE), prediksiBerat + MAE]`
+     * **Akumulasi Multi-Hari ($N$ hari):** `[max(0, totalPrediksi - √N × MAE), totalPrediksi + √N × MAE]`
+   * **`estimasiOmzet` & `rentangOmzet` (Rupiah)** dihitung secara *bottom-up* dari batas bawah, titik tengah, dan batas atas berat tersebut dikalikan `hargaEmasAcuan` + estimasi ongkos bikin.
 
 ---
 
-## 2. Diagram Arsitektur Sistem
+## 2. Diagram Arsitektur Sistem & Integrasi Fullstack
 
 ```mermaid
 flowchart LR
@@ -33,80 +34,66 @@ flowchart LR
     (Transaksi, Stok, Pengaturan)"| DB[("PostgreSQL 16
     (Port 5433)")]
 
-    BE -->|"1. POST /analisis/transaksi
-    (Timeout 4s, X-API-Key)"| AI_ANOM["AI Anomaly Service
-    (Isolation Forest - Sudah Ada)"]
-    BE -->|"2. POST /prediksi/berat
-    (Timeout 4s, X-API-Key)"| AI_FC["AI Forecasting & Summary Service
-    (FastAPI - Akan Dibangun)"]
-    BE -->|"3. POST /ringkasan/harian
-    (Timeout 12s, X-API-Key)"| AI_FC
+    subgraph AI_SVC ["Satu Layanan FastAPI (fullstack/ai - Port 8000)"]
+        direction TB
+        AI_ANOM["POST /analisis/transaksi
+        (Isolation Forest - Sudah Ada)"]
+        AI_FC["POST /prediksi/berat
+        (forecasting_router.py - Baru)"]
+        MODEL["models/forecasting_berat.joblib
+        (RF log1p + 20 FITUR + MAE 2.875g)"]
+        NAIVE["Naive Fallback
+        (rata7 jika model kosong)"]
+        AI_FC --> MODEL
+        AI_FC -.-> NAIVE
+    end
 
-    AI_FC -->|"Load saat startup"| MODEL["Artifact Model
-    (.joblib: Pipeline + FITUR + Metadata)"]
-    AI_FC -->|"Fallback jika model gagal"| NAIVE["Naive Baseline
-    (Rata-rata 7 hari / rata7)"]
-    AI_FC -->|"HTTPS Prompt"| GEMINI["Google Gemini API
-    (gemini-2.5-flash / gemini-2.0-flash)"]
+    BE -->|"Timeout 4s, X-API-Key"| AI_ANOM
+    BE -->|"Timeout 4s, X-API-Key"| AI_FC
 ```
-
-### Opsi Penempatan Service FastAPI
-Terdapat dua opsi integrasi dengan repositori `fullstack/ai/`:
-* **Opsi A (Direkomendasikan — Modular Terpisah di Repo AI Engineer, lalu digabung/di-proxy):** Dikembangkan di repo `ai_engineer` pada port tersendiri (misal `8001` saat lokal, atau digabung ke satu FastAPI `app.py` via `APIRouter` saat deployment final). Memudahkan AI Engineer iterasi tanpa konflik merge dengan Fullstack.
-* **Opsi B (Langsung Gabung ke `fullstack/ai/`):** Menambahkan router `/prediksi/*` dan `/ringkasan/*` langsung ke `fullstack/ai/app.py` (port `8000`).
 
 ---
 
-## 3. Alur Data & Pemetaan Fitur (19 Fitur Model)
+## 3. Alur Transformasi Input Frontend/Backend → 20 Fitur Model
 
-Berdasarkan `notebooks/phase2_lasso_ridge_regression_baseline.ipynb`, model membutuhkan **19 fitur** berurutan (`FITUR`):
+Backend Express.js **tidak perlu** menghitung fitur kalender atau *one-hot encoding* secara manual. Backend cukup mengirimkan `riwayatHarian` (minimal 7 hari terakhir dari tabel `transaksi`), `tanggalTarget`, dan `hargaEmasAcuan` (dari tabel `pengaturan`), lalu `service/fitur_forecasting.py` otomatis membentuk **20 fitur** sesuai model Phase 4:
 
-| Kelompok | Nama Fitur | Sumber Data di Backend / PostgreSQL |
+| Kelompok | Nama Fitur (20) | Sumber Transformasi Otomatis |
 | :--- | :--- | :--- |
-| **Kalender (5)** | `hari_dalam_minggu`, `is_akhir_pekan`, `bulan`, `hari_dalam_bulan`, `minggu_ke` | Dihitung otomatis oleh layanan AI dari `tanggal_target` (`YYYY-MM-DD`), sehingga backend tidak perlu menghitung manual. |
-| **Musiman (4)** | `is_ramadan`, `is_pra_lebaran`, `is_hari_lebaran`, `is_akhir_tahun` | Opsional dari request backend; jika tidak dikirim, layanan AI dapat mengisi default berdasarkan kalender/bulan (`is_akhir_tahun = 1` jika bulan 11/12, lainnya `0`). |
-| **Harga Emas (1)** | `harga_emas_lag1` | Diambil dari tabel `pengaturan` (`harga_baru` / `harga_lama`) atau histori harga hari H-1. |
-| **Historis Pendapatan (3)** | `total_pendapatan_lag1`, `total_pendapatan_lag7`, `total_pendapatan_rata7` | Agregasi tabel `transaksi` (`jenis = 'penjualan'`) untuk H-1, H-7, dan rata-rata H-7 s.d. H-1. |
-| **Historis Transaksi (3)** | `jumlah_transaksi_lag1`, `jumlah_transaksi_lag7`, `jumlah_transaksi_rata7` | Jumlah transaksi penjualan pada H-1, H-7, dan rata-rata 7 hari terakhir. |
-| **Historis Berat (3)** | `total_berat_lag1`, `total_berat_lag7`, `total_berat_rata7` | Total `berat` penjualan pada H-1, H-7, dan rata-rata 7 hari terakhir. |
-
-> [!TIP]
-> **Penyederhanaan untuk Backend Fullstack:**  
-> Backend Express.js cukup mengirimkan **riwayat agregat harian (minimal 7 hari terakhir)** atau **ringkasan nilai lag** + `harga_emas_hari_ini`. Layanan FastAPI yang akan menghitung fitur kalender (`hari_dalam_minggu`, `minggu_ke`, dll.) serta merakit vektor 19 fitur secara konsisten.
+| **Kalender (5)** | `is_akhir_pekan`, `bulan`, `hari_dalam_bulan`, `minggu_ke`, `is_akhir_tahun` | Dihitung otomatis dari `tanggalTarget` (`YYYY-MM-DD`). |
+| **One-Hot Hari (7)** | `hari_0` s.d. `hari_6` | Dihitung otomatis dari `tanggalTarget.weekday()` (`0=Senin .. 6=Minggu`). |
+| **Musiman (1)** | `jarak_ke_lebaran` | Jarak hari absolut terdekat ke kalender Idul Fitri (2024–2030). |
+| **Harga Emas (1)** | `harga_emas_lag1` | Diambil dari `hargaEmas` hari H-1 pada `riwayatHarian` (fallback ke `hargaEmasAcuan`). |
+| **Historis Transaksi (3)** | `jumlah_transaksi_lag1`, `jumlah_transaksi_lag7`, `jumlah_transaksi_rata7` | Dihitung otomatis dari `riwayatHarian` setelah diurutkan berdasarkan `tanggal`. |
+| **Historis Berat (3)** | `total_berat_lag1`, `total_berat_lag7`, `total_berat_rata7` | Dihitung otomatis dari `riwayatHarian` setelah diurutkan berdasarkan `tanggal`. |
 
 ---
 
 ## 4. Strategi Fallback & Keandalan
 
-1. **Model ML Tidak Tersedia / Belum Dilatih:**
-   * Jika file `.joblib` belum ada atau gagal dimuat, endpoint `/prediksi/berat` tetap mengembalikan prediksi menggunakan **Naive Fallback** (`total_berat_rata7` dari input historis) dengan flag `sumberPrediksi: "fallback_rata7"` agar UI tidak kosong.
-2. **Validasi Output Non-Negatif:**
-   * Berat emas terjual tidak mungkin bernilai negatif (`max(0.0, float(prediksi))`).
-3. **Gemini API Timeout / Kuota Habis (`POST /ringkasan/harian`):**
-   * Jika Gemini API gagal dihubungi atau melebihi batas waktu, layanan AI mengembalikan **ringkasan template deterministik** berbasis angka rekap (tanpa error 500) dengan flag `sumberRingkasan: "template_fallback"`.
-4. **Keamanan:**
-   * Autentikasi `X-API-Key` wajib di semua endpoint selain `/kesehatan`.
-   * Tidak mengirim PII (nama pelanggan/karyawan atau nomor surat emas) ke Gemini API — hanya mengirim angka agregat dan kategori produk.
+1. **Model ML Tidak Tersedia:** Jika `.joblib` gagal dimuat, endpoint `/prediksi/berat` otomatis memakai **Naive Fallback** (`total_berat_rata7`) dengan `sumberPrediksi: "fallback_rata7"`, serta tetap menghitung rentang error menggunakan MAE default (`2.875 gram`).
+2. **Batas Bawah Non-Negatif:** Baik titik prediksi maupun batas bawah `rentangBerat.min` di-clamp minimal `0.0`.
+3. **Keamanan:** Wajib header `X-API-Key` pada `/prediksi/berat`; tanpa mengirim data PII pelanggan/nomor surat.
 
 ---
 
-## 5. Rencana Struktur Folder Implementasi (Saat Build Disetujui)
+## 5. Struktur Folder Implementasi
 
 ```text
 ai_engineer/
-├── spec/                          # Dokumen arsitektur & kontrak API (fase review)
-├── notebooks/                     # Eksperimen & training model
-├── models/                        # Artifact model terlatih (.joblib)
-│   └── forecasting_berat.joblib   # Pipeline (Scaler + Model) + FITUR + metadata evaluasi
-└── service/                       # Kode layanan FastAPI (akan dibuat setelah spec disetujui)
-    ├── .env.example               # AI_API_KEY, GEMINI_API_KEY, MODEL_PATH
-    ├── requirements.txt           # fastapi, uvicorn, pydantic, scikit-learn, joblib, google-genai, python-dotenv
-    ├── app.py                     # Entrypoint FastAPI & routing
-    ├── config.py                  # Load env & validasi API key
-    ├── schemas.py                 # Pydantic request/response models
-    ├── fitur.py                   # Builder 19 fitur kalender + lag + rolling
-    ├── predictor.py               # Loader .joblib, inferensi, & naive fallback
-    ├── summarizer.py              # Integrasi Gemini API + template fallback
+├── spec/                          # Dokumen arsitektur & kontrak API + panduan integrasi FS
+├── notebooks/                     # Eksperimen & training (Phase 0 s.d. Phase 4)
+├── models/
+│   └── forecasting_berat.joblib   # Model terbaik Phase 4 (RF log1p + 20 FITUR + MAE 2.875g)
+└── service/                       # Layanan FastAPI modular (siap gabung ke fullstack/ai/)
+    ├── .env.example
+    ├── requirements.txt
+    ├── app.py                     # Entrypoint mandiri (port 8001)
+    ├── config.py                  # Config & resolver path .joblib
+    ├── schemas_forecasting.py     # Pydantic schemas + rentangBerat/rentangOmzet
+    ├── fitur_forecasting.py       # Transformasi payload FS/BE -> 20 fitur model
+    ├── forecasting_router.py      # APIRouter POST /prediksi/berat (drop-in ke fullstack/ai)
+    ├── latih_forecasting.py       # Skrip reproduksi training & export .joblib
     └── tests/
-        └── test_api.py            # Pengujian otomatis endpoint (pytest / TestClient)
+        └── test_api.py            # Pengujian otomatis endpoint & transformasi fitur
 ```
