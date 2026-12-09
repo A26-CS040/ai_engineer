@@ -11,6 +11,8 @@ ROOT_DIR = SERVICE_DIR.parent
 
 AI_API_KEY = os.environ.get("AI_API_KEY", "")
 
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")  
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")  
 
 def resolve_model_path() -> Path:
     env_path = os.environ.get("MODEL_FORECASTING_PATH")

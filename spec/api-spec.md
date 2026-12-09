@@ -1,6 +1,6 @@
 # Spesifikasi Kontrak API — Layanan Forecasting Toko Emas (A26-CS040)
 
-**Versi Spec:** `v1.1`  
+**Versi Spec:** `v1.2`  
 **Protokol:** HTTP/1.1 + JSON (`Content-Type: application/json`)  
 **Integrasi:** Modular `APIRouter` (`service/forecasting_router.py`) — dapat dijalankan mandiri (`http://127.0.0.1:8001`) atau **digabung langsung** ke `fullstack/ai/app.py` (`http://127.0.0.1:8000`) tanpa hosting terpisah.
 
@@ -24,8 +24,9 @@ Selaras dengan `fullstack/ai/app.py`:
 
 | Metode | Endpoint | Fungsi | Timeout Backend |
 | :--- | :--- | :--- | :---: |
-| `GET` | `/kesehatan` | Cek status server dan kesiapan model forecasting `.joblib` | 2 detik |
+| `GET` | `/kesehatan` | Cek status server, kesiapan model forecasting `.joblib`, dan kesiapan Gemini API | 2 detik |
 | `POST` | `/prediksi/berat` | Prediksi `total_berat` (gram) **beserta rentang error (`± MAE`)** dan `estimasiOmzet` untuk 1–7 hari ke depan | 4 detik |
+| `POST` | `/ringkasan/harian` | Ringkasan naratif harian (Gemini API) dari rekap kas, rekap penjualan, dan opsional hasil `/prediksi/berat` | 6 detik |
 
 *(Catatan: Endpoint `POST /ringkasan/harian` (Gemini API) merupakan tahap Generative AI lanjutan dan belum diaktifkan pada rilis Main Quest ini.)*
 
@@ -40,10 +41,11 @@ Selaras dengan `fullstack/ai/app.py`:
   "status": "ok",
   "modelSiap": true,
   "versiModel": "rf-log1p-v1",
-  "geminiSiap": false,
+  "geminiSiap": true,
   "pesan": "Model forecasting siap."
 }
 ```
+Catatan: `geminiSiap` bernilai `true` hanya jika `GEMINI_API_KEY` sudah dikonfigurasi di environment. Jika `false`, endpoint `/ringkasan/harian` tetap dapat dipanggil dan tetap mengembalikan `200 OK`, namun `sumberRingkasan` akan selalu `"fallback_template"`.
 
 ---
 
@@ -132,6 +134,56 @@ Backend cukup mengirim tanggal target, harga emas acuan dari tabel `pengaturan`,
 * `401 Unauthorized`: Header `X-API-Key` kosong atau salah.
 * `422 Unprocessable Entity`: Format tanggal salah, `riwayatHarian < 7` hari, atau `horizonHari` di luar rentang `1–7`.
 
+### C. `POST /ringkasan/harian`
+Menghasilkan ringkasan naratif Bahasa Indonesia dari rekap kas dan penjualan harian, menggunakan Gemini API (`gemini-3.5-flash-lite`). Hasil disertai cache in-memory berbasis isi payload, sehingga request dengan data identik tidak memanggil Gemini berulang kali.
+
+#### Perilaku Fallback
+Jika Gemini API gagal, timeout, atau `GEMINI_API_KEY` belum dikonfigurasi, endpoint **tetap mengembalikan `200 OK`** dengan ringkasan dari template sederhana (`sumberRingkasan: "fallback_template"`), bukan AI. Endpoint ini tidak pernah mengembalikan error selain `401 Unauthorized` untuk kunci API yang tidak valid.
+
+#### Request Body
+Field `prediksi` bersifat opsional - jika tidak disertakan, ringkasan tetap dibuat tanpa membahas proyeksi ke depan.
+
+```json
+{
+  "tanggalLaporan": "2026-12-05",
+  "rekapKas": {
+    "totalPemasukan": 41000000,
+    "totalPengeluaran": 8500000,
+    "saldoAkhir": 156300000
+  },
+  "rekapPenjualan": {
+    "totalBerat": 20.0,
+    "totalPendapatan": 41000000,
+    "jumlahTransaksi": 12,
+    "kategoriTerlaris": "cincin"
+  },
+  "prediksi": {
+    "horizonHari": 1,
+    "totalPrediksiBerat": 18.92,
+    "rentangTotalBerat": { "min": 16.04, "max": 21.80 },
+    "totalEstimasiOmzet": 41529400
+  },
+  "catatanAnomali": "1 transaksi perlu diperiksa pada hari ini."
+}
+```
+
+#### Response `200 OK`
+```json
+{
+  "tanggalLaporan": "2026-12-05",
+  "ringkasan": "Hari ini toko mencatat 12 transaksi dengan total berat terjual 20 gram, menghasilkan pendapatan Rp41.000.000. Kategori cincin menjadi yang terlaris. Saldo kas tetap sehat di Rp156.300.000. Proyeksi besok menunjukkan potensi penjualan serupa, sekitar 18,92 gram.",
+  "sumberRingkasan": "gemini",
+  "modelDipakai": "gemini-3.5-flash-lite",
+  "dariCache": false,
+  "dibuatPada": "2026-12-05T14:32:10.482Z"
+}
+```
+
+#### Error Responses
+* `401 Unauthorized`: Header `X-API-Key` kosong atau salah.
+* `422 Unprocessable Entity`: Format tanggal salah atau field wajib (`rekapKas`, `rekapPenjualan`) tidak lengkap.
+
+
 ---
 
 ## 4. Panduan & Prompt Integrasi untuk Tim Fullstack (`A26-CS040/fullstack`)
@@ -143,9 +195,14 @@ Bagian ini dapat langsung digunakan oleh tim Fullstack (atau disalin sebagai pro
    * Dari repo `ai_engineer/service/`, salin file: `config.py`, `schemas_forecasting.py`, `fitur_forecasting.py`, `forecasting_router.py`.
    * Dari repo `ai_engineer/models/`, salin `forecasting_berat.joblib` ke `fullstack/ai/model/forecasting_berat.joblib`.
    * Pastikan `scikit-learn`, `pandas`, dan `numpy` tercantum di `fullstack/ai/requirements.txt`.
+1b. **Salin Modul Ringkasan AI ke `fullstack/ai/`:**
+   * Dari repo `ai_engineer/service/`, salin tambahan file: `schemas_ringkasan.py`, `gemini_client.py`, `ringkasan_router.py`.
+   * Tambahkan `google-genai` ke `fullstack/ai/requirements.txt`.
+   * Tambahkan `GEMINI_API_KEY` dan `GEMINI_MODEL` ke environment variable `fullstack/ai/` (lihat `.env.example` terbaru di `ai_engineer/service/`).
 2. **Daftarkan Router di `fullstack/ai/app.py`:**
    * Panggil `load_forecasting_model()` di dalam `lifespan(app)` dan tambahkan `app.include_router(forecasting_router)`.
    * Dengan ini, `POST /analisis/transaksi` (anomali) dan `POST /prediksi/berat` (forecasting) berjalan bersamaan di port `8000` dengan `X-API-Key` yang sama.
+   * Daftarkan juga `app.include_router(ringkasan_router)` di `fullstack/ai/app.py` agar `POST /ringkasan/harian` berjalan bersamaan dengan dua endpoint lainnya.
 3. **Query Agregasi di Backend Express (`backend/src/routes/analitik.js`):**
    * Ambil 7 hari terakhir transaksi `penjualan` dari tabel `transaksi` (`GROUP BY (waktu AT TIME ZONE 'Asia/Jakarta')::date`) + harga dari tabel `pengaturan` (`harga_baru`, `ongkos_bikin_per_gram`).
    * Panggil `POST ${config.aiUrl}/prediksi/berat` dengan timeout 4 detik dan *graceful fallback* jika layanan AI tidak aktif.
