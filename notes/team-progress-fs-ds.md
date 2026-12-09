@@ -1,91 +1,58 @@
 # Catatan Perkembangan Tim Fullstack & Data Science (A26-CS040)
 
 **Sumber Referensi (Dibaca Langsung dari GitHub tanpa menyalin repo):**
-* **Fullstack:** `https://github.com/A26-CS040/fullstack` (commit terakhir: `0c9e661`, 2 Desember 2026)
-* **Data Science:** `https://github.com/A26-CS040/data_science` (commit terakhir: `9c9e5f6`, 5 Desember 2026)
+* **Fullstack (`dev-ray`):** `https://github.com/A26-CS040/fullstack/tree/dev-ray` (commit terakhir: `c969645`, 8 Desember 2026) *(branch `main` masih di `0c9e661`, 2 Desember 2026)*
+* **Data Science (`main`):** `https://github.com/A26-CS040/data_science` (commit terakhir: `9c9e5f6`, 5 Desember 2026)
 
-**Tanggal Pencatatan:** 5 Desember 2026 *(Pembaruan dari catatan 3 Desember 2026)*
+**Tanggal Pencatatan:** 9 Desember 2026 *(Pembaruan dari catatan 5 Desember 2026)*
 
 ---
 
-## 1. Ringkasan Aktivitas Tim Data Science (`A26-CS040/data_science`)
+## 1. Ringkasan Aktivitas Tim Fullstack (`A26-CS040/fullstack`, branch `dev-ray`)
 
-Tim Data Science (Muhammad Rafi Danendra Putra & Arsila Ainun Fadilah) telah menyelesaikan tahap **Data Wrangling, EDA, Data Preparation**, serta baru saja menambahkan **Dashboard Interaktif Streamlit (`GoldTrack`)** per **5 Desember 2026**.
+Tim Fullstack (Ray Edison Salvator Sihombing) **sudah mengintegrasikan layanan forecasting `ai_engineer` (`POST /prediksi/berat`) ke dalam aplikasi Fullstack** pada branch `dev-ray` melalui beberapa pembaruan bertahap:
 
-### A. Pembaruan Terbaru (Update 5 Des 2026): Dashboard Streamlit `GoldTrack`
-Tim DS menambahkan aplikasi dashboard berbasis **Streamlit + Plotly** di folder `dashboard/app.py` (dilengkapi `.streamlit/config.toml`, `requirements.txt`, dan `.devcontainer/devcontainer.json`):
-* **6 Tab Utama di `GoldTrack` (`dashboard/app.py`):**
-  1. `Ringkasan` — Tren pendapatan, komposisi jenis emas (lama vs baru), distribusi nilai transaksi, ringkasan periode.
-  2. `Pola Penjualan` — Pola penjualan berdasarkan waktu (harian/mingguan/bulanan).
-  3. `Produk` — Kontribusi kategori barang, 10 produk dengan transaksi terbanyak, perbandingan barang lama dan baru.
-  4. `Harga Emas` — Pergerakan harga emas dan korelasinya dengan aktivitas penjualan.
-  5. `Prediksi` — Menampilkan **Prediksi 7 Hari ke Depan** (`2027-01-01` s.d. `2027-01-07`) yang dibaca dari file statis `dashboard/data/prediksi_7_hari.csv` (kolom: `tanggal`, `total_pendapatan`, `jumlah_transaksi`, `total_berat`).
-  6. `Data` — Ringkasan dataset, pemeriksaan data mentah & bersih, informasi fitur model, dan pratinjau data transaksi.
+### A. Integrasi Layanan AI Forecasting (Commit `c969645`, 8 Des 2026)
+* **Integrasi Repo `ai_engineer`:**
+  * Menambahkan `ai_engineer` sebagai *gitlink* pada commit `c30a4fb` (versi terbaru dengan fitur rentang error `± MAE`).
+  * Memindahkan folder layanan deteksi anomali lama dari `ai/` ke `ai_old/` (sehingga layanan AI aktif kini diarahkan ke `ai_engineer/service/` di port `8001`).
+* **Backend (`backend/src/routes/analitik.js` & `backend/PREDIKSI.md`):**
+  * Menambahkan endpoint **`GET /api/analitik/prediksi?hari=1..7`** (khusus peran `owner`).
+  * Mengambil data penjualan **7 hari WIB yang sudah selesai** (`H-7` s.d. `H-1`, hari tanpa penjualan diisi `0`) dari PostgreSQL tabel `transaksi`, menghitung `rasioBarangBaru`, serta mengambil `harga_baru` dan `ongkos_bikin_per_gram` dari tabel `pengaturan`.
+  * Memanggil `POST ${AI_URL}/prediksi/berat` (`http://127.0.0.1:8001`) dengan header `X-API-Key`, timeout `4 detik`, dan `redirect: 'error'`.
+  * Mengembalikan seluruh field respons AI (`versiModel`, `sumberPrediksi`, `satuanBerat`, `marginErrorGram`, `prediksi`, `ringkasanHorizon`) ditambah `info` (`tanggalTarget`, `horizonHari`, `riwayatHarian`, `rasioBarangBaru`).
+  * Penanganan error terstandarisasi: `400` parameter `hari` tidak valid, `401` belum login, `403` bukan `owner`, dan `503` jika riwayat `< 7` hari, tidak ada penjualan, atau layanan AI gagal/offline/timeout.
+  * Menambahkan pengujian mock non-destruktif di `backend/scripts/uji-prediksi.js`.
+* **Frontend (`frontend/src/components/Forecast.jsx` & `Dashboard.jsx`):**
+  * Menambahkan komponen **`Forecast`** & **`ForecastResult`** pada `Dashboard.jsx` dengan pemilih horizon **1–7 hari** (default `7`).
+  * Menampilkan `sumberPrediksi`, `versiModel`, `marginErrorGram`, total & rentang berat (`rentangTotalBerat`), total & rentang omzet (`rentangTotalOmzet`), serta tabel prediksi harian (`tanggal`, `prediksiBerat`, `rentangBerat`, `estimasiOmzet`, `rentangOmzet`).
+  * Menambahkan unit test `frontend/forecast.test.js` dan `frontend/dashboard-integration.test.js`.
+
+### B. Pembaruan Lain di Branch `dev-ray` (3–8 Des 2026)
+* **Dashboard DS & Dump Data (`db87f9d`, 8 Des 2026):** Menambahkan route `backend/src/routes/dashboard.js`, pengujian `uji-dashboard.js`, serta integrasi tampilan dashboard DS pada `Dashboard.jsx` dan `Stok.jsx`.
+* **POS Kasir & Upload Foto Stok (`1d3d261`, 3 Des 2026):** Menambahkan fitur kasir POS, pembayaran tunai, dan unggah foto perhiasan (`migrasi-005-kasir.sql` s.d. `migrasi-007-foto-stok.sql`, `KasirPenjualan.jsx`, `Pembayaran.jsx`, `FotoPerhiasan.jsx`).
 
 > [!NOTE]
-> `dashboard/data/prediksi_7_hari.csv` di repo DS saat ini masih berupa **file CSV statis** (`2027-01-01` s.d. `2027-01-07`) untuk keperluan tampilan tab `Prediksi` di dashboard Streamlit, bukan dari endpoint FastAPI live.
-
-### B. Ringkasan Dataset (Update 30 Nov 2026 — Tetap Berlaku)
-* **Rentang Periode:** 1 Januari 2024 – 31 Desember 2026 (**1.096 hari**).
-* **Data Transaksi:** 8.362 transaksi mentah → **8.339 transaksi bersih** (`transaksi_bersih.csv`, 10 kolom) setelah menghapus 23 duplikat.
-* **Rincian Data:**
-  * Rata-rata 7,6 transaksi/hari.
-  * 21 nama barang dalam 5 kategori (`cincin`, `gelang`, `kalung`, `anting`, `liontin`).
-  * 6.223 transaksi `barang lama` dan 2.116 transaksi `barang baru`.
-* **Pembagian Train/Test Berbasis Waktu:**
-  * **Train (`fitur_harian_train.csv`):** 724 hari (8 Jan 2024 – 31 Des 2025).
-  * **Test (`fitur_harian_test.csv`):** 365 hari (1 Jan 2026 – 31 Des 2026).
-
-### C. Fitur Forecasting & Baseline Acuan (Metrik WAPE % pada Test Set 2026)
-* **Target Harian:** `total_berat`, `total_pendapatan`, `jumlah_transaksi`.
-* **19 Kolom Fitur:** Kalender (`hari_dalam_minggu`, `is_akhir_pekan`, `bulan`, `hari_dalam_bulan`, `minggu_ke`), penanda musiman (`is_ramadan`, `is_pra_lebaran`, `is_hari_lebaran`, `is_akhir_tahun`), `harga_emas_lag1`, serta `lag1`, `lag7`, `rata7` untuk ketiga target.
-
-| Target | Rata-rata Data Latih | Rata-rata 7 Hari Terakhir | Rata-rata per Hari dalam Seminggu |
-| :--- | :---: | :---: | :---: |
-| **`total_berat`** | **24,91%** | 26,28% | 25,63% |
-| `total_pendapatan` | **25,99%** | 26,33% | 26,67% |
-| `jumlah_transaksi` | 16,25% | **15,64%** | 16,30% |
+> Berdasarkan catatan di `backend/PREDIKSI.md`, pengujian dengan PostgreSQL nyata sudah memverifikasi endpoint `/kesehatan` AI dan login `owner`, **namun pengujian prediksi *end-to-end* dengan DB PostgreSQL nyata & service AI menyala bersamaan belum diverifikasi** (baru diverifikasi via mock di `uji-prediksi.js`).
 
 ---
 
-## 2. Ringkasan Aktivitas Tim Fullstack (`A26-CS040/fullstack`)
+## 2. Ringkasan Aktivitas Tim Data Science (`A26-CS040/data_science`)
 
-*(Tidak ada commit baru sejak 2 Desember 2026 `0c9e661`.)*
+*(Tidak ada commit baru sejak 5 Desember 2026 `9c9e5f6`.)*
 
-Tim Fullstack (Hazim Alfaris & Ray Edison Salvator Sihombing) telah membangun **MVP aplikasi web pembukuan digital** yang sudah berjalan end-to-end dengan arsitektur *client-server*, database PostgreSQL, fitur cek fisik harian, serta integrasi awal ke layanan AI deteksi anomali.
-
-### A. Tech Stack & Struktur Aplikasi
-* **Frontend (`frontend/`):** React 19, Vite 8, Tailwind CSS v4, React Router v7, Recharts, Lucide React.
-  * Halaman tersedia: `Landing`, `Masuk` (login), `Dashboard`, `Transaksi`, `CatatTransaksi`, `Stok`, `CekFisik`, `Riwayat`, `Laporan`, `Pengaturan`.
-  * Mendukung peran `owner` (akses penuh) dan `karyawan` (input transaksi & lihat laporan), serta mode terang/malam.
-* **Backend (`backend/`):** Node.js, Express 5, PostgreSQL 16 (via Docker port `5433`), autentikasi JWT + `bcryptjs`.
-  * **Skema Database (`schema.sql` & migrasi):**
-    * `pengguna`, `pengaturan` (harga baru/lama, potongan buyback, ongkos bikin, saldo awal), `stok` (kode otomatis `CA-0001`, status `tersedia`/`terjual`, sumber `pabrik`/`buyback`), `transaksi`, `log_aktivitas`, dan `cek_fisik` (rekonsiliasi kas & stok fisik harian dalam item dan gram).
-  * **Endpoint API (`/api/*`):**
-    * `/kesehatan`, `/auth/masuk`, `/auth/saya`
-    * `/pengaturan`, `/stok`, `/transaksi` (`/penjualan`, `/buyback`, `/kas`)
-    * `/rekap` (`/arus-kas`), `/cek-fisik`, `/log`, `/demo`
-    * `/analitik/transaksi` (khusus `owner`)
-
-### B. Integrasi AI yang Sudah Ada di Repo Fullstack (`ai/` & `analitik.js`)
-Tim Fullstack sudah menyiapkan **kerangka layanan FastAPI + Isolation Forest** untuk **deteksi anomali transaksi** di folder `ai/`:
-* **Endpoint FastAPI (`ai/app.py`):**
-  * `GET /kesehatan` → status kesiapan model.
-  * `POST /analisis/transaksi` (dilindungi header `X-API-Key`) → menerima `{ pengaturan, transaksi[] }` dan mengembalikan `skor` serta flag `anomali` (`IsolationForest`).
-* **7 Fitur Anomali (`ai/fitur.py`):** `is_buyback`, `rasio_harga`, `rasio_potongan`, `rasio_potongan_tambahan`, `rasio_selisih_berat`, `log_berat`, `log_total`.
-* **Integrasi di Backend (`backend/src/routes/analitik.js`):**
-  * Backend memanggil `AI_URL/analisis/transaksi` dengan **timeout 4 detik**.
-  * **Graceful Fallback:** Jika layanan AI mati/belum dikonfigurasi, sistem tidak crash dan tetap menjalankan deteksi anomali berbasis aturan (`utils/aturanAnomali.js`: cek deviasi harga >5% dan selisih berat timbang vs surat >0,05 gram).
+Tim Data Science (Muhammad Rafi Danendra Putra & Arsila Ainun Fadilah) telah menyelesaikan tahap **Data Wrangling, EDA, Data Preparation**, serta menambahkan **Dashboard Interaktif Streamlit (`GoldTrack`)** per **5 Desember 2026**:
+* **Dashboard `GoldTrack` (`dashboard/app.py`):** Memiliki 6 tab (`Ringkasan`, `Pola Penjualan`, `Produk`, `Harga Emas`, `Prediksi`, `Data`). Tab `Prediksi` masih membaca file statis `dashboard/data/prediksi_7_hari.csv` (`2027-01-01` s.d. `2027-01-07`).
+* **Dataset 3 Tahun (Update 30 Nov 2026):** 1.096 hari (1 Jan 2024 – 31 Des 2026, 8.339 transaksi bersih), split **724 hari train (2024–2025)** dan **365 hari test (2026)** dengan 19 fitur dan WAPE baseline `total_berat` = **24,91%**.
 
 ---
 
 ## 3. Implikasi & Tindak Lanjut untuk Tim AI Engineer
 
-1. **Sinkronkan Format Output Forecasting dengan Kebutuhan Dashboard (`prediksi_7_hari.csv`):**
-   * Tim DS sudah mendefinisikan format prediksi 7 hari ke depan pada `dashboard/data/prediksi_7_hari.csv` (`tanggal`, `total_pendapatan`, `jumlah_transaksi`, `total_berat`).
-   * Rancangan endpoint `POST /prediksi/berat` (`horizonHari: 1..7`) pada `spec/api-spec.md` sudah selaras dengan kebutuhan prediksi 7 hari tersebut dan dapat menyuplai data dinamis ke Fullstack maupun Streamlit DS.
-2. **Target Benchmark yang Harus Dikalahkan:**
-   * Model forecasting `total_berat` harus mengalahkan WAPE baseline terbaik dari tim DS yaitu **24,91%** pada data uji 2026 (`dataset/dummy_3y/`).
-3. **Koordinasi Layanan FastAPI (`ai/`):**
-   * Repo Fullstack saat ini masih baru memiliki layanan AI untuk **deteksi anomali transaksi** (`POST /analisis/transaksi`), **belum memiliki endpoint untuk Forecasting (`total_berat` / `revenue`) maupun Gemini AI Summary**.
-   * Setelah `spec/architecture-plan.md` dan `spec/api-spec.md` disetujui, implementasi FastAPI dapat langsung mengikuti konvensi `X-API-Key` dan *fallback handling* yang sudah diterapkan di Fullstack.
+1. **Verifikasi End-to-End dengan Branch `dev-ray`:**
+   * Kontrak `POST /prediksi/berat` (`marginErrorGram`, `rentangBerat`, `rentangOmzet`, `ringkasanHorizon`) sudah **100% selaras** antara `service/` dan implementasi Ray di `dev-ray` (`analitik.js` & `Forecast.jsx`).
+   * Langkah verifikasi yang tersisa: uji *end-to-end* langsung dengan `service/app.py` menyala di port `8001` bersama backend Express + PostgreSQL nyata (memastikan `AI_URL=http://127.0.0.1:8001` dan `AI_API_KEY` sama di kedua `.env`).
+2. **Perhatikan Perubahan `ai/` → `ai_old/` di Fullstack:**
+   * Di branch `dev-ray`, Ray menautkan `ai_engineer` via *gitlink* pada port `8001` dan memindahkan service anomali lama ke `ai_old/`. Pastikan jika nanti digabung ke `main`, tim sepakat apakah tetap memakai pola *gitlink* di port `8001` atau menggabungkan router ke satu service FastAPI.
+3. **Sisa Main Quest AI Engineer (Generative AI):**
+   * Fokus pengembangan berikutnya di `ai_engineer` tinggal menambahkan endpoint **`POST /ringkasan/harian`** (Gemini API + *template fallback*) agar 7/7 checklist Main Quest terpenuhi.
