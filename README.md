@@ -1,4 +1,4 @@
-# AI Engineer — Forecasting Penjualan Emas (A26-CS040)
+# AI Engineer — Forecasting & AI Summary Toko Emas (A26-CS040)
 
 Repositori komponen **Next-Gen AI Engineer** untuk proyek Capstone **Asah 2026** (led by Dicoding, supported by GoTo), Tim **A26-CS040** — **Digitalisasi Sistem Pencatatan Keuangan Berbasis Web pada UMKM Toko Emas Cahaya Alam**.
 
@@ -10,22 +10,24 @@ Toko Emas Cahaya Alam sebelumnya mencatat seluruh transaksi penjualan, *buyback*
 - Risiko ketidaksesuaian catatan buku dengan berat fisik emas di brankas, hingga pernah terjadi kehilangan perhiasan berukuran kecil yang sulit dilacak.
 - Pemilik toko (*owner*) kesulitan memperkirakan kebutuhan stok harian (*restock*) maupun proyeksi omzet jangka pendek karena harga emas berfluktuasi setiap hari.
 
-**Solusi AI Engineer (Prioritas Bisnis: Berat Dahulu, Baru Omzet):**
-1. **Memprediksi Total Berat Emas Terjual Harian (`total_berat`, satuan gram):** Berat fisik mencerminkan permintaan riil pelanggan (*real consumer demand*) tanpa terdistorsi naik-turunnya harga emas dunia, serta langsung menjawab kebutuhan audit & *restock* brankas toko.
+**Solusi AI Engineer:**
+1. **Memprediksi Total Berat Emas Terjual Harian (`total_berat`, satuan gram) dengan Rentang Error (`± MAE`):** Berat fisik mencerminkan permintaan riil pelanggan (*real consumer demand*) tanpa terdistorsi naik-turunnya harga emas dunia, serta langsung menjawab kebutuhan audit & *restock* brankas toko. Prediksi 1–7 hari disajikan sebagai rentang estimasi (`± MAE = ± 2,88 gram` harian, $\sqrt{N} \times \text{MAE}$ untuk akumulasi $N$ hari).
 2. **Menghitung Estimasi Omzet (*Bottom-Up*):** Hasil prediksi berat dikalikan harga acuan emas harian toko ditambah estimasi ongkos pembuatan:
    $$\text{Estimasi Omzet} = (\text{Prediksi Berat (gram)} \times \text{Harga Emas Acuan}) + (\text{Prediksi Berat} \times \text{Rasio Barang Baru} \times \text{Ongkos Bikin/gram})$$
+3. **Generative AI Summary (`POST /ringkasan/harian`):** Mengubah angka rekap kas, rekap penjualan, catatan anomali, dan proyeksi *forecasting* menjadi ringkasan naratif Bahasa Indonesia yang ringkas dan mudah dipahami *owner* menggunakan **Google Gemini API**.
 
 ---
 
-## 2. Sumber Data, Library, dan Teknologi
+## 2. Sumber Data, Library, dan API yang Digunakan
 
-| Komponen | Sumber / Versi | Keterangan |
+| Komponen | Sumber / Library | Keterangan |
 | :--- | :--- | :--- |
 | **Dataset Sintetis** | Tim Data Science `A26-CS040/data_science` | Data transaksi sintetis 3 tahun (1 Jan 2024 – 31 Des 2026, 8.339 transaksi bersih / 1.096 hari) dengan struktur mengacu pada surat emas UMKM mitra. |
 | **Dataset Hasil FE** | `dataset/dummy_3y_ae_feature_engineering/` | Train: 724 hari (2024–2025) \| Test: 365 hari (2026), 20 fitur. |
-| **Machine Learning** | `scikit-learn`, `lightgbm`, `xgboost`, `joblib` | Pelatihan, transformasi target, evaluasi, dan serialisasi model. |
+| **Machine Learning** | `scikit-learn`, `lightgbm`, `xgboost`, `joblib` | Pelatihan, transformasi target (`TransformedTargetRegressor`), evaluasi, dan serialisasi model. |
+| **Generative AI** | `google-genai` (Google Gemini API) | Pembuatan ringkasan laporan keuangan naratif (`POST /ringkasan/harian`) dengan *in-memory caching* SHA-256 dan *fallback template*. |
 | **Data & Visualisasi** | `numpy`, `pandas`, `matplotlib`, `seaborn` | Pengolahan fitur tabular/deret waktu dan analisis notebook. |
-| **REST API Serving** | `fastapi`, `uvicorn`, `pydantic`, `python-dotenv` | Serving endpoint `/kesehatan` & `/prediksi/berat` beserta dokumentasi OpenAPI (`/docs`). |
+| **REST API Serving** | `fastapi`, `uvicorn`, `pydantic`, `python-dotenv` | Serving endpoint `/kesehatan`, `/prediksi/berat`, dan `/ringkasan/harian` beserta dokumentasi interaktif OpenAPI (`/docs`). |
 
 ---
 
@@ -40,13 +42,13 @@ Toko Emas Cahaya Alam sebelumnya mencatat seluruh transaksi penjualan, *buyback*
 3. **Transformasi Target & Penyetelan Regularisasi (Phase 4 — `notebooks/phase4_model_comparison_fe.ipynb`):**
    - Menerapkan transformasi **`log1p` → `expm1`** (`TransformedTargetRegressor`) sesuai temuan Phase 3 untuk meredam pengaruh lonjakan hari ekstrem.
    - Membatasi kedalaman pohon dan menambahkan regularisasi L1/L2 agar model tahan *noise* pada 724 baris data latih.
-   - **Pengaruh:** WAPE **XGBoost** turun dari `26,49%` → `24,74%`, **LightGBM** turun dari `25,29%` → `24,78%`, dan **Random Forest** turun dari `24,78%` → **`24,64%`**.
+   - **Pengaruh Peningkatan:** WAPE **XGBoost** turun dari `26,49%` → `24,74%`, **LightGBM** turun dari `25,29%` → `24,78%`, dan **Random Forest** turun dari `24,78%` → **`24,64%`**.
 
 ---
 
 ## 4. Perbandingan Model & Pemilihan Model Terbaik (Test Set 2026)
 
-Evaluasi dilakukan pada **365 hari data uji (tahun 2026)** dengan metrik seragam (**MAE, RMSE, MAPE, WAPE, $R^2$**) terhadap **Baseline DS (`24,91%` WAPE)**:
+Evaluasi dilakukan pada **365 hari data uji *hold-out* (tahun 2026)** dengan metrik seragam (**MAE, RMSE, MAPE, WAPE, $R^2$**) terhadap **Baseline DS (`24,91%` WAPE)**:
 
 | Peringkat | Model | Kategori | MAE (gram) | RMSE (gram) | MAPE (%) | WAPE (%) | $R^2$ |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -65,34 +67,42 @@ Evaluasi dilakukan pada **365 hari data uji (tahun 2026)** dengan metrik seragam
 
 ---
 
-## 5. Cara Menjalankan REST API & Integrasi dengan Fullstack
+## 5. Layanan REST API, Penanganan Error, & Integrasi Fullstack
 
 ### Struktur Folder
 ```text
-├── brief/          # Dokumen project plan & checklist requirement
+├── brief/          # Project plan, handoff summary, & checklist requirement
 ├── dataset/        # Dataset sintetis 1y, 3y, dan hasil feature engineering
 ├── models/         # Artifact model terlatih (forecasting_berat.joblib)
 ├── notebooks/      # Eksperimen Phase 0 s.d. Phase 4
 ├── notes/          # Catatan teknis & sinkronisasi tim FS/DS
-├── spec/           # Rencana arsitektur & kontrak API (spec/api-spec.md)
-└── service/        # Layanan FastAPI modular (app.py, forecasting_router.py, fitur_forecasting.py)
+├── spec/           # Arsitektur, kontrak API (api-spec.md), GenAI plan, & spec RAG (spec/RAG/)
+└── service/        # Layanan FastAPI modular (forecasting_router.py & ringkasan_router.py)
 ```
 
-### Menjalankan Secara Lokal (Mandiri)
+### Daftar Endpoint & Penanganan Kegagalan
+- **Dokumentasi Interaktif (Swagger / OpenAPI):** `GET /docs`
+- **`GET /kesehatan`:** Status server, kesiapan model `.joblib` (`modelSiap`), dan status `GEMINI_API_KEY` (`geminiSiap`).
+- **`POST /prediksi/berat`** *(Header `X-API-Key`)*: Prediksi `total_berat` (1–7 hari) + rentang `± MAE` + omzet *bottom-up*.
+  - Validasi input tidak valid: HTTP `422` (`riwayatHarian < 7` hari / format salah), HTTP `401` (`X-API-Key` salah).
+  - Fallback otomatis: `fallback_rata7` jika model `.joblib` belum dimuat.
+- **`POST /ringkasan/harian`** *(Header `X-API-Key`)*: Ringkasan naratif via Gemini API + cache SHA-256 (`dariCache`).
+  - Fallback otomatis: `fallback_template` jika `GEMINI_API_KEY` kosong, timeout, atau kuota API habis.
+
+### Menjalankan Secara Lokal
 ```bash
 cd service
 pip install -r requirements.txt
-copy .env.example .env   # isi AI_API_KEY minimal 16 karakter
+copy .env.example .env   # isi AI_API_KEY (min. 16 karakter) dan GEMINI_API_KEY
 uvicorn app:app --host 127.0.0.1 --port 8001
 ```
-- **Dokumentasi Interaktif (Swagger / OpenAPI):** `http://127.0.0.1:8001/docs`
-- **Health Check:** `GET /kesehatan`
-- **Prediksi Berat & Omzet (1–7 hari):** `POST /prediksi/berat` (header `X-API-Key`)
 
 ### Pengujian Otomatis
 ```bash
 python service/tests/test_api.py
 ```
 
-### Integrasi Langsung ke `A26-CS040/fullstack` (Tanpa Hosting Terpisah)
-Salin `service/config.py`, `service/schemas_forecasting.py`, `service/fitur_forecasting.py`, `service/forecasting_router.py`, dan `models/forecasting_berat.joblib` ke folder `ai/` pada repositori Fullstack, lalu daftarkan `app.include_router(forecasting_router)` di `ai/app.py`.
+### Integrasi dengan `A26-CS040/fullstack`
+Repositori `ai_engineer` ditautkan langsung ke `fullstack` (branch `dev-ray`) tanpa hosting terpisah pada port `8001` (`AI_URL=http://127.0.0.1:8001`) dengan autentikasi `X-API-Key`:
+- Endpoint `GET /api/analitik/prediksi` & komponen `Forecast.jsx` sudah terintegrasi di `dev-ray`.
+- Panduan integrasi lanjutan untuk `POST /ringkasan/harian` dan rancangan **RAG Chatbot (`spec/RAG/`)** tersedia di [spec/api-spec.md](spec/api-spec.md) dan [spec/RAG/rag-spec-and-prompt.md](spec/RAG/rag-spec-and-prompt.md).

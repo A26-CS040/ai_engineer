@@ -16,7 +16,7 @@
 - [x] Membangun model AI yang disesuaikan dengan keadaan data yang disediakan oleh tim Data Science.
 - [x] Menerapkan tahapan preprocessing data sebelum digunakan oleh model AI.
 - [x] Diperbolehkan menggunakan API data publik, sumber data, dataset, library, maupun data pribadi apa pun, dengan mencantumkan sumber setiap item yang digunakan di `README.md`.
-- [ ] Membangun fitur tambahan generatif AI yang memanfaatkan API model proprietary seperti ChatGPT, Gemini, dll.
+- [x] Membangun fitur tambahan generatif AI yang memanfaatkan API model proprietary seperti ChatGPT, Gemini, dll.
 - [x] Membandingkan minimal 2 model atau konfigurasi dengan metrik yang sama, lalu menuliskan tabel perbandingan dan alasan pemilihan model terbaik di `README.md`.
 - [x] Bekerja sama dengan anggota tim dari Full-stack dalam mengembangkan REST API menggunakan FastAPI atau Flask untuk melakukan serving model AI yang dapat diakses secara online oleh back-end aplikasi.
 
