@@ -167,29 +167,4 @@ Integrasi `POST /prediksi/berat` sudah diimplementasikan oleh tim Fullstack pada
 
 ---
 
-## 5. Panduan & Prompt Lanjutan untuk Tim Fullstack (`dev-ray`) — Integrasi AI Summary
 
-Setelah integrasi `/prediksi/berat` selesai, gunakan prompt di bawah ini untuk tim Fullstack (atau AI coding assistant tim Fullstack) agar fitur **Generated Summary (`POST /ringkasan/harian`)** langsung terhubung ke Backend & Dashboard:
-
-```text
-Tolong lanjutkan integrasi fitur AI Summary (POST /ringkasan/harian) dari repositori A26-CS040/ai_engineer ke branch dev-ray ini, melanjutkan integrasi prediksi yang sudah ada di backend/src/routes/analitik.js dan frontend/src/pages/Dashboard.jsx:
-
-1. Pastikan submodule/service `ai_engineer` diperbarui ke commit terbaru yang sudah memiliki `ringkasan_router.py`, `gemini_client.py`, dan `schemas_ringkasan.py`. Pastikan juga `GEMINI_API_KEY` dan `GEMINI_MODEL` terpasang di `.env` layanan AI (jika kosong, layanan tetap berjalan menggunakan `fallback_template`).
-
-2. Di `backend/src/routes/analitik.js`:
-   - Tambahkan endpoint `GET /api/analitik/ringkasan?tanggal=YYYY-MM-DD` (khusus peran `owner`, memakai `wajibLogin` dan `wajibPeran('owner')`). Jika `tanggal` tidak dikirim, gunakan tanggal hari ini zona waktu `Asia/Jakarta`.
-   - Kumpulkan data dari PostgreSQL untuk tanggal tersebut:
-     a) `rekapKas`: `totalPemasukan` (sum total penjualan + kas_masuk), `totalPengeluaran` (sum total buyback + kas_keluar), dan `saldoAkhir` (saldo_awal pengaturan + total pemasukan kumulatif s.d. tanggal tersebut - pengeluaran kumulatif).
-     b) `rekapPenjualan`: `totalBerat` (sum berat penjualan), `totalPendapatan` (sum total penjualan), `jumlahTransaksi` (count penjualan), dan `kategoriTerlaris` (kategori/nama barang terbanyak pada tanggal tersebut, atau `null` jika belum ada penjualan).
-     c) `prediksi` (opsional): jika riwayat 7 hari terakhir mencukupi, ambil ringkasan 7 hari dari `POST ${config.aiUrl}/prediksi/berat` lalu kirim `{ horizonHari, totalPrediksiBerat, rentangTotalBerat, totalEstimasiOmzet }`. Jika riwayat belum cukup atau prediksi gagal, kirim `prediksi: null` (jangan gagalkan ringkasan).
-     d) `catatanAnomali` (opsional): hitung jumlah transaksi penjualan/buyback yang melanggar `periksaAturan` pada tanggal tersebut; jika > 0, kirim teks misal `"Terdapat N transaksi yang melanggar aturan standar."`, jika 0 kirim `null`.
-   - Kirim payload ke `POST ${config.aiUrl}/ringkasan/harian` dengan header `X-API-Key: config.aiKey` dan `AbortSignal.timeout(12000)` (12 detik karena memanggil LLM).
-   - Kembalikan response JSON dari AI (`tanggalLaporan`, `ringkasan`, `sumberRingkasan`, `modelDipakai`, `dariCache`, `dibuatPada`). Jika layanan AI offline/timeout, kembalikan HTTP 503 `{ pesan: "Layanan ringkasan AI tidak tersedia." }` atau pesan fallback yang aman di UI tanpa menjatuhkan Dashboard.
-
-3. Di `frontend/`:
-   - Buat komponen `frontend/src/components/RingkasanAI.jsx` dan tampilkan di `frontend/src/pages/Dashboard.jsx` (khusus owner) di dekat bagian `Forecast`.
-   - Panggil `GET /api/analitik/ringkasan`, tampilkan teks `ringkasan`, badge sumber (`Gemini AI` vs `Ringkasan Otomatis` untuk `fallback_template` + indikator jika `dariCache` true), serta waktu pembuatan (`dibuatPada`).
-   - Jika endpoint mengembalikan error/503, tampilkan pesan halus non-blocking agar komponen Dashboard lainnya tetap berjalan normal.
-
-4. Tambahkan pengujian mock non-destruktif `backend/scripts/uji-ringkasan.js` (meniru pola `backend/scripts/uji-prediksi.js`) untuk memverifikasi pembentukan payload `rekapKas`, `rekapPenjualan`, `prediksi: null` saat riwayat kurang, dan auth `owner`.
-```

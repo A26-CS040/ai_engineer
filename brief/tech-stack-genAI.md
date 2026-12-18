@@ -27,14 +27,14 @@
 - [ ] Melatih model tambahan yang melengkapi solusi, misalnya model klasifikasi sentimen ulasan pelanggan dengan minimal 2 kelas, yaitu positif dan negatif. Hasilnya dapat ditampilkan di aplikasi web tim atau di dasbor tim Data Science.
 
 ### Fitur AI Generatif dan Model Pendukung
-- [ ] Membangun sistem RAG yang terdiri dari model generation (API proprietary atau SLM/LLM open-source yang di-host lokal), model embedding, dan vector database (ChromaDB, FAISS, Pinecone, Weaviate).
+- [x] Membangun sistem RAG yang terdiri dari model generation (API proprietary atau SLM/LLM open-source yang di-host lokal), model embedding, dan vector database (ChromaDB, FAISS, Pinecone, Weaviate). *(Terimplementasi di `dev-ray/ai_engineer/rag_service/app.py` menggunakan Gemini + `gemini-embedding-001` + `faiss-cpu`, terhubung ke `POST /api/analitik/chat` & `ChatbotRAG.jsx`).*
 - [ ] Menjadikan model AI yang dilatih di Main Quest sebagai model klasifikasi intent dengan minimal 4 intent, seperti tanya produk, pemesanan, keluhan, dan lainnya. Hasil klasifikasi dipakai untuk mengarahkan pertanyaan ke alur yang sesuai, misalnya pertanyaan produk dijawab oleh sistem RAG dan keluhan diteruskan ke pemilik usaha.
-- [ ] Menyusun prompt terstruktur (template, few-shot) agar hasil konsisten dengan gaya bahasa usaha.
-- [ ] Membatasi chatbot agar menolak pertanyaan di luar konteks usaha dengan sopan, lalu mengujinya menggunakan minimal 10 pertanyaan di luar konteks dan menuliskan hasilnya di `README.md`.
+- [x] Menyusun prompt terstruktur (template, few-shot) agar hasil konsisten dengan gaya bahasa usaha. *(`SYSTEM_PROMPT` dengan template & 2 contoh few-shot pada `rag_service/app.py`).*
+- [ ] Membatasi chatbot agar menolak pertanyaan di luar konteks usaha dengan sopan, lalu mengujinya menggunakan minimal 10 pertanyaan di luar konteks dan menuliskan hasilnya di `README.md`. *(Guardrail & skrip `rag_service/test_rag.py` dengan 10 pertanyaan sudah ada; tinggal jalankan `--run` secara live dan tulis hasilnya di `README.md`).*
 - *Note: Menggunakan SLM/LLM open-source yang di-host secara lokal sebagai komponen generation mendapat nilai tambah, selama model dapat diakses oleh tim Web (Fullstack).*
 
 ### Penyajian dan Integrasi Model
-- [x] Menyepakati kontrak API bersama tim Full-stack, meliputi endpoint, format request/response, dan kode error, sebelum pengembangan dimulai (`spec/api-spec.md`).
-- [x] Menangani input yang tidak valid (`422`) dan kegagalan layanan AI (`fallback_rata7`), termasuk saat layanan model tidak tersedia, dengan pesan yang jelas bagi pengguna.
+- [x] Menyepakati kontrak API bersama tim Full-stack, meliputi endpoint, format request/response, dan kode error, sebelum pengembangan dimulai (`spec/api-spec.md` & `spec/RAG/rag-spec-and-prompt.md`).
+- [x] Menangani input yang tidak valid (`422`) dan kegagalan layanan AI (`fallback_rata7`, `fallback_template`, & `OUT_OF_CONTEXT_FALLBACK` pada RAG), termasuk saat layanan model tidak tersedia, dengan pesan yang jelas bagi pengguna.
 - [ ] Mengintegrasikan solusi ke kanal yang dipakai UMKM, seperti Telegram atau WhatsApp. Untuk WhatsApp, tim dapat menggunakan nomor uji gratis dari WhatsApp Cloud API.
 - [x] Menyediakan dokumentasi API yang dapat dicoba langsung, seperti Swagger atau OpenAPI (`/docs` pada FastAPI).
