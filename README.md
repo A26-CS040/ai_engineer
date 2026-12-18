@@ -102,7 +102,6 @@ uvicorn app:app --host 127.0.0.1 --port 8001
 python service/tests/test_api.py
 ```
 
-### Integrasi dengan `A26-CS040/fullstack`
-Repositori `ai_engineer` ditautkan langsung ke `fullstack` (branch `dev-ray`) tanpa hosting terpisah pada port `8001` (`AI_URL=http://127.0.0.1:8001`) dengan autentikasi `X-API-Key`:
-- Endpoint `GET /api/analitik/prediksi` & komponen `Forecast.jsx` sudah terintegrasi di `dev-ray`.
-- Panduan integrasi lanjutan untuk `POST /ringkasan/harian` dan rancangan **RAG Chatbot (`spec/RAG/`)** tersedia di [spec/api-spec.md](spec/api-spec.md) dan [spec/RAG/rag-spec-and-prompt.md](spec/RAG/rag-spec-and-prompt.md).
+### Tautan Model:
+https://drive.google.com/drive/folders/11JcosSPcDWiMOaZNWBPxasykCNOhLhjR?usp=drive_link
+
