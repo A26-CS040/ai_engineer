@@ -1,0 +1,6 @@
+**
+!service/
+!service/*.py
+!service/requirements.txt
+!models/
+!models/forecasting_berat.joblib

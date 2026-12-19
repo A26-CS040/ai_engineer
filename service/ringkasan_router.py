@@ -22,4 +22,5 @@ def ringkasan_harian(req: RingkasanHarianRequest, x_api_key: str | None = Header
         modelDipakai=hasil["modelDipakai"],
         dariCache=hasil["dariCache"],
         dibuatPada=hasil["dibuatPada"],
+        pesanKesalahan=hasil.get("pesanKesalahan"),
     )

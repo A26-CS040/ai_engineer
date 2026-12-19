@@ -52,3 +52,4 @@ class RingkasanHarianResponse(BaseModel):
     modelDipakai: str | None = Field(default=None, description="Nama model Gemini yang dipakai, None jika fallback_template")
     dariCache: bool = Field(..., description="True jika hasil ini diambil dari cache, bukan panggilan baru ke Gemini")
     dibuatPada: datetime = Field(..., description="Timestamp kapan ringkasan ini dibuat/di-cache (UTC)")
+    pesanKesalahan: str | None = Field(default=None, description="Alasan fallback/template dipakai, tanpa menampilkan rahasia")

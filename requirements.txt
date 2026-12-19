@@ -1,0 +1,28 @@
+# Dependensi lengkap proyek AI Engineer (Notebooks + Model Training + FastAPI Service + RAG Service)
+# Untuk menjalankan layanan API terpisah, gunakan: service/requirements.txt atau rag_service/requirements.txt
+
+# --- Core Data & Visualisasi (Notebooks) ---
+numpy>=1.26.0
+pandas>=2.2.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+openpyxl>=3.1.0
+
+# --- Machine Learning & Forecasting ---
+scikit-learn==1.7.0
+lightgbm>=4.0.0
+xgboost>=2.0.0
+joblib>=1.4.0
+
+# --- REST API Serving & Generative AI ---
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.7.0
+python-dotenv>=1.0.0
+google-genai>=3.6.1
+faiss-cpu>=1.8.0,<2.0.0
+
+# --- Notebook & Pengujian ---
+jupyter>=1.0.0
+pytest>=8.0.0
+httpx>=0.27.0

@@ -1,0 +1,7 @@
+**
+!rag_service/
+!rag_service/app.py
+!rag_service/requirements.txt
+!spec/
+!spec/RAG/
+!spec/RAG/knowledge_base_goldtrack.json
